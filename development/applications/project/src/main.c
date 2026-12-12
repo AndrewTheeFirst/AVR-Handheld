@@ -5,29 +5,42 @@
 #include <avr/io.h>
 #include <avr/sleep.h>
 #include <avr/interrupt.h>
-// #include "serial.h"
 #include <util/delay.h>
-
-#define LCD_RST_PIN 18   // Arduino pin numbering 25 -> PC2 - Library Scheme -> 18
-#define LCD_DC_PIN  17   // Arduino pin numbering 24 -> PC1 - Library Scheme -> 17
-#define LCD_CS_PIN  16   // Arduino pin numbering 23 -> PC0 - Library Scheme -> 16
 
 #define BOARD_PIX_HEIGHT        LCD_HEIGHT
 #define BOARD_PIX_WIDTH         160
-#define BOARD_START_OFFSET_X    80
-#define BOARD_START_OFFSET_Y    0
+#define BOARD_PIX_OFFSET_X      80
+#define BOARD_PIX_OFFSET_Y      0
 #define BOARD_GRID_HEIGHT       15
 #define BOARD_GRID_WIDTH        10
-#define BOARD_TOP               0
-#define BOARD_BOTTOM            (BOARD_GRID_HEIGHT - 1)
-#define BOARD_LEFT              0
-#define BOARD_RIGHT             (BOARD_GRID_WIDTH - 1)
-#define NEXT_PIECE_OFFSET_X     250
-#define NEXT_PIECE_OFFSET_Y     60
-#define GRID_TO_ABS_X(x) (BOARD_START_OFFSET_X + TILE_SIZE * (x))
-#define GRID_TO_ABS_Y(y) (BOARD_START_OFFSET_Y + TILE_SIZE * (y))
+#define BOARD_GRID_TOP          0
+#define BOARD_GRID_BOTTOM       (BOARD_GRID_HEIGHT - 1)
+#define BOARD_GRID_LEFT         0
+#define BOARD_GRID_RIGHT        (BOARD_GRID_WIDTH - 1)
+
+#define NEXT_PIECE_BOX_PIX_X (80 + 160 + 8)
+#define NEXT_PIECE_BOX_PIX_Y (TILE_SIZE * 5)
+#define STORED_PIECE_BOX_PIX_X 8
+#define STORED_PIECE_BOX_PIX_Y (TILE_SIZE * 5)
+
+#define INIT_PIECE(piece, _type)    \
+    do{                             \
+        (piece).type = _type;       \
+        (piece).orientation = 0;    \
+        (piece).x = 4;              \
+        (piece).y = - 1;            \
+    } while(0)                      \
+
+#define GET_RANDOM_TYPE() ((enum block_type)((rand() % L_BLOCK) + 1))
+
+#define GRID_TO_ABS_X(x) (BOARD_PIX_OFFSET_X + TILE_SIZE * (x))
+#define GRID_TO_ABS_Y(y) (BOARD_PIX_OFFSET_Y + TILE_SIZE * (y))
 #define BOARD_BG    RGB8_WHITE
 
+#define LCD_RST_PIN             18      // (PC2) Arduino pin numbering 25 -> Library Scheme 18
+#define LCD_DC_PIN              17      // (PC1) Arduino pin numbering 24 -> Library Scheme 17
+#define LCD_CS_PIN              16      // (PC0) Arduino pin numbering 23 -> Library Scheme 16
+#define BUTTON_DDR_MASK         DDRD
 #define BUTTON_PIN_MASK         PIND
 #define BUTTON_PORT_MASK        PORTD
 #define _BUTTON_A_PIN           PIN6
@@ -44,17 +57,14 @@
 #define BUTTON_DOWN_BIT         (1 << _BUTTON_DOWN_PIN)   
 #define BUTTON_LEFT_BIT         (1 << _BUTTON_LEFT_PIN)   
 #define BUTTON_RIGHT_BIT        (1 << _BUTTON_RIGHT_PIN)   
-
-#define BUTTON_A_PRESSED      (!(BUTTON_PIN_MASK & BUTTON_A_BIT))
-#define BUTTON_B_PRESSED      (!(BUTTON_PIN_MASK & BUTTON_B_BIT))
-#define BUTTON_C_PRESSED      (!(BUTTON_PIN_MASK & BUTTON_C_BIT))
-#define BUTTON_UP_PRESSED     (!(BUTTON_PIN_MASK & BUTTON_UP_BIT))
-#define BUTTON_DOWN_PRESSED   (!(BUTTON_PIN_MASK & BUTTON_DOWN_BIT))
-#define BUTTON_LEFT_PRESSED   (!(BUTTON_PIN_MASK & BUTTON_LEFT_BIT))
-#define BUTTON_RIGHT_PRESSED  (!(BUTTON_PIN_MASK & BUTTON_RIGHT_BIT))
-
-#define ALL_BUTTONS (BUTTON_A_BIT | BUTTON_B_BIT | BUTTON_C_BIT | BUTTON_UP_BIT | \
-BUTTON_DOWN_BIT | BUTTON_LEFT_BIT | BUTTON_RIGHT_BIT)
+#define BUTTON_A_PRESSED        (!(BUTTON_PIN_MASK & BUTTON_A_BIT))
+#define BUTTON_B_PRESSED        (!(BUTTON_PIN_MASK & BUTTON_B_BIT))
+#define BUTTON_C_PRESSED        (!(BUTTON_PIN_MASK & BUTTON_C_BIT))
+#define BUTTON_UP_PRESSED       (!(BUTTON_PIN_MASK & BUTTON_UP_BIT))
+#define BUTTON_DOWN_PRESSED     (!(BUTTON_PIN_MASK & BUTTON_DOWN_BIT))
+#define BUTTON_LEFT_PRESSED     (!(BUTTON_PIN_MASK & BUTTON_LEFT_BIT))
+#define BUTTON_RIGHT_PRESSED    (!(BUTTON_PIN_MASK & BUTTON_RIGHT_BIT))
+#define ALL_BUTTONS             (BUTTON_A_BIT | BUTTON_B_BIT | BUTTON_C_BIT | BUTTON_UP_BIT | BUTTON_DOWN_BIT | BUTTON_LEFT_BIT | BUTTON_RIGHT_BIT)
 
 #define CLEAR_EVENTS()  event_mask = 0
 #define SET_EVENT(event) event_mask |= (1 << event)
@@ -85,22 +95,8 @@ enum mcu_state{
 // MCU Context
 
 enum mcu_state current_mcu_state = STATE_INIT_MAIN_SCR;
-static inline void set_mcu_state(enum mcu_state state){
-#ifdef TEST_MODE
-    switch(state){
-        case STATE_INIT_MAIN_SCR:
-            printf("MCU_STATE=STATE_INIT_MAIN_SCR\n");
-            break;
-        case STATE_IN_MAIN_SCR:
-            printf("MCU_STATE=STATE_IN_MAIN_SCR\n");
-            break;
-        case STATE_IN_GAME:
-            printf("MCU_STATE=STATE_IN_GAME\n");
-            break;
-        }
-#endif
-    current_mcu_state = state;
-}
+static inline void set_mcu_state(enum mcu_state state){ current_mcu_state = state; }
+static uint8_t previous_buttons;
 volatile uint8_t event_mask;
 
 enum game_state{
@@ -116,59 +112,22 @@ enum game_state{
 // TETRIS Context
 
 enum game_state current_game_state;
-static inline void set_game_state(enum game_state state){
-#ifdef TEST_MODE
-    switch(state){
-        case STATE_GAME_INIT:
-            printf("STATE=STATE_GAME_INIT\n");
-            break;
-        case STATE_RUNNING:
-            printf("STATE=STATE_RUNNING\n");
-            break;
-        case STATE_PAUSED:
-            printf("STATE=STATE_PAUSED\n");
-            break;
-        case STATE_PENDING_NEXT_PIECE:
-            printf("STATE=STATE_PENDING_NEXT_PIECE\n");
-            break;
-        case STATE_CLEARING_ROW:
-            printf("STATE=STATE_CLEARING_ROW\n");
-            break;
-        case STATE_SHIFTING_ROW:
-            printf("STATE=STATE_SHIFTING_ROW\n");
-            break;
-        case GAME_OVER:
-            printf("STATE=GAME_OVER\n");
-    break;
-    }
-#endif
-    current_game_state = state;
-}
+static inline void set_game_state(enum game_state state){ current_game_state = state; }
 enum block_type board_buffer[10][15];
 uint8_t fall_rate_in_ticks;
 volatile uint8_t current_ticks;
-struct game_piece next_piece, current_piece;
+struct game_piece current_piece;
 int8_t row_found, col_found;
-
-void _print_board_state(void){
-#ifdef TEST_MODE
-    for (uint8_t index_y = 0; index_y < BOARD_GRID_HEIGHT; index_y++){
-        for (uint8_t index_x = 0; index_x < BOARD_GRID_WIDTH; index_x++){
-            printf("%d  ", board_buffer[index_x][index_y]);
-            _delay_ms(50);
-        }
-        printf("\n");
-    }
-    printf("\n");
-#endif
-}
+enum block_type stored_piece_type;
+enum block_type next_piece_type;
+bool has_stored;
 
 static void init_lcd(void){
     // Initialize ILI9341 over SPI
     ili9341_240x320_spi_init(LCD_RST_PIN, LCD_CS_PIN, LCD_DC_PIN);
     // ILI9341 drawing API works in normal RGB mode
     ssd1306_setMode(LCD_MODE_NORMAL);
-    ili9341_setRotation(0);
+    ili9341_setRotation(1);
     ssd1306_clearScreen8();
     ssd1306_setFixedFont(ssd1306xled_font6x8);
 }
@@ -259,62 +218,68 @@ static void clear_grid(void){
 
 // GAME FUNCTIONS
 
+void clear_piece_box(uint8_t x, uint8_t y){
+    ssd1306_setRgbColor8(RGB8_GREY);
+    ssd1306_fillRect8(x + 1, y - 1, x + PIECE_SIZE - 1 - 1, y - PIECE_SIZE + 1 + 1);
+}
+
+void draw_piece_box(uint8_t x, uint8_t y){
+    clear_piece_box(x, y);
+    ssd1306_setRgbColor8(RGB8_BLACK);
+    ssd1306_drawRect8(x, y, x + PIECE_SIZE - 1, y - PIECE_SIZE + 1);
+}
+
 static void draw_game_screen(void){
     ssd1306_clearScreen8();
-
-    // ssd1306_setRgbColor8(RGB8_WHITE);
-    // ssd1306_printFixed8(1, 1, "ILI9341", STYLE_NORMAL);
 
     // Draw Left Bar
     ssd1306_setRgbColor8(RGB8_BLUE_GREY);
     ssd1306_fillRect8(0, 0, 79, LCD_HEIGHT - 1);
 
+    // Draw Right Bar
+    ssd1306_setRgbColor8(RGB8_BLUE_GREY);
+    ssd1306_fillRect8(240, 0, 319, LCD_HEIGHT - 1);
+
     // Draw Center Column
     ssd1306_setRgbColor8(RGB8_WHITE);
     ssd1306_fillRect8(80, 0, 239, LCD_HEIGHT - 1);
 
-    // Draw Right Bar
-    ssd1306_setRgbColor8(RGB8_BLUE_GREY);
-    ssd1306_fillRect8(240, 0, 359, LCD_HEIGHT - 1);
-}
+    ssd1306_setRgbColor8(RGB8_PRIMARY_RED);
+    ssd1306_printFixed8(240 + 32 - 6, 7, "NEXT", STYLE_NORMAL);
+    draw_piece_box(NEXT_PIECE_BOX_PIX_X, NEXT_PIECE_BOX_PIX_Y);
 
-static inline void init_random_piece(struct game_piece *piece){
-    piece->type = (enum block_type)((rand() % L_BLOCK) + 1);
-    piece->orientation = 0;
-    piece->x = 4;
-    piece->y = - 1;
+    ssd1306_setRgbColor8(RGB8_PRIMARY_RED);
+    ssd1306_printFixed8(32 - 6, 7, "STORE", STYLE_NORMAL);
+    draw_piece_box(STORED_PIECE_BOX_PIX_X, STORED_PIECE_BOX_PIX_Y);
 }
 
 // Set current piece to next piece. Generate and render random next piece.
 static void get_next_piece(void){
-    current_piece = next_piece;
-    clear_game_piece_absolute(
-        NEXT_PIECE_OFFSET_X, NEXT_PIECE_OFFSET_Y,
-        BLOCK_TYPE_AND_ORIENTATION_TO_UINT16(next_piece.type, 0),
-        (struct rgb_color)RGB_BLUE_GREY
-    );
-    init_random_piece(&next_piece);
+    INIT_PIECE(current_piece, next_piece_type);
+    clear_piece_box(NEXT_PIECE_BOX_PIX_X, NEXT_PIECE_BOX_PIX_Y);
+    next_piece_type = GET_RANDOM_TYPE();
     draw_game_piece_absolute(
-        NEXT_PIECE_OFFSET_X, NEXT_PIECE_OFFSET_Y,
-        BLOCK_TYPE_AND_ORIENTATION_TO_UINT16(next_piece.type, 0),
-        BLOCK_TYPE_TO_RGB_COLOR(next_piece.type)
+        NEXT_PIECE_BOX_PIX_X + 16,
+        NEXT_PIECE_BOX_PIX_Y - 16 + 1,
+        BLOCK_TYPE_AND_ORIENTATION_TO_UINT16(next_piece_type, 0),
+        BLOCK_TYPE_TO_RGB_COLOR(next_piece_type)
     );
 }
 
 static void init_tetris(void){
     fall_rate_in_ticks = FALL_RATE_MS * TICK_FREQ / 1000;
-    srand(TCNT1);
+    srand(TCNT1); // Use timer count as a seed
     // Clear Board Buffer
     for (uint8_t index_x = 0; index_x < BOARD_GRID_WIDTH; index_x++){
         memset(board_buffer[index_x], NULL_BLOCK, sizeof(enum block_type) * BOARD_GRID_HEIGHT);
     }
-    next_piece.type = NULL_BLOCK;
+    stored_piece_type = NULL_BLOCK;
     current_piece.type = NULL_BLOCK;
+    next_piece_type = GET_RANDOM_TYPE();
     row_found = 0;
     col_found = 0;
-    init_random_piece(&next_piece);
-    get_next_piece();
     draw_game_screen();
+    get_next_piece();
     set_game_state(STATE_RUNNING);
 }
 
@@ -334,10 +299,10 @@ static void update_board_buffer(void){
 }
 
 static bool piece_can_move(enum adposition direction){
-    if (direction == DOWN && current_piece.y == BOARD_BOTTOM){
+    if (direction == DOWN && current_piece.y == BOARD_GRID_BOTTOM){
         return false;
     }
-    if (direction == LEFT && current_piece.x == BOARD_LEFT){
+    if (direction == LEFT && current_piece.x == BOARD_GRID_LEFT){
         return false;
     }
     uint16_t block;
@@ -386,13 +351,13 @@ static void update_and_render_piece_position(enum adposition direction){
         case UP:
             break;
         case DOWN:
-            b2 = BLOCK_TYPE_AND_ORIENTATION_TO_UINT16(current_piece.type, current_piece.orientation);
-            b2 = b2 << 4; // Shift Up
+            b2 = (b1 >> 4); // Shift Down
             clear_game_piece_absolute(
-                GRID_TO_ABS_X(current_piece.x), GRID_TO_ABS_Y(current_piece.y + 1), // Virtual Shift Down
-                b2 & ~b1, // Blocks to clear
+                GRID_TO_ABS_X(current_piece.x), GRID_TO_ABS_Y(current_piece.y),
+                b1 & ~b2, // Blocks to clear
                 (struct rgb_color)RGB_WHITE
             );
+            b2 = (b1 << 4); // Shift Up
             draw_game_piece_absolute(
                 GRID_TO_ABS_X(current_piece.x), GRID_TO_ABS_Y(current_piece.y + 1), // Virtual Shift Down
                 b1 & ~b2, // Blocks to redraw
@@ -401,31 +366,43 @@ static void update_and_render_piece_position(enum adposition direction){
             current_piece.y += 1; // Update Position
             break;
         case LEFT:
-            b2 = BLOCK_TYPE_AND_ORIENTATION_TO_UINT16(current_piece.type, current_piece.orientation);
-            b2 = ((b2 & 0xF000) >> 1) | ((b2 & 0x0F00) >> 1) | ((b2 & 0x00F0) >> 1) | ((b2 & 0x000F) >> 1); // Shift Right
-            clear_game_piece_absolute(
-                GRID_TO_ABS_X(current_piece.x - 1), GRID_TO_ABS_Y(current_piece.y), // Virtual Shift Left
-                b2 & ~b1, // Blocks to clear
-                (struct rgb_color)RGB_WHITE
-            );
-            draw_game_piece_absolute(
-                GRID_TO_ABS_X(current_piece.x - 1), GRID_TO_ABS_Y(current_piece.y), // Virtual Shift Left
-                b1 & ~b2, // Blocks to redraw
-                color
-            );
-            current_piece.x -= 1; // Update Position
-            break;
-        case RIGHT:
-            b2 = BLOCK_TYPE_AND_ORIENTATION_TO_UINT16(current_piece.type, current_piece.orientation);
-            b2 = ((b2 & 0xF000) >> 1) | ((b2 & 0x0F00) >> 1) | ((b2 & 0x00F0) >> 1) | ((b2 & 0x000F) >> 1); // Shift Right (Desired Position)
+            b2 =    ((b1 & 0xF000) << 1) |
+                    ((b1 & 0x0F00) << 1) |
+                    ((b1 & 0x00F0) << 1) |
+                    ((b1 & 0x000F) << 1); // Shift Left
             clear_game_piece_absolute(
                 GRID_TO_ABS_X(current_piece.x), GRID_TO_ABS_Y(current_piece.y),
                 b1 & ~b2, // blocks to clear
                 (struct rgb_color)RGB_WHITE
             );
+            b2 =    ((b1 & 0xF000) >> 1) |
+                    ((b1 & 0x0F00) >> 1) |
+                    ((b1 & 0x00F0) >> 1) |
+                    ((b1 & 0x000F) >> 1); // Shift Right
             draw_game_piece_absolute(
+                GRID_TO_ABS_X(current_piece.x - 1), GRID_TO_ABS_Y(current_piece.y),
+                b1 & ~b2, // blocks to redraw
+                color
+            );
+            current_piece.x -= 1;
+            break;
+        case RIGHT:
+            b2 =    ((b1 & 0xF000) >> 1) |
+                    ((b1 & 0x0F00) >> 1) |
+                    ((b1 & 0x00F0) >> 1) |
+                    ((b1 & 0x000F) >> 1); // Shift Right
+            clear_game_piece_absolute(
                 GRID_TO_ABS_X(current_piece.x), GRID_TO_ABS_Y(current_piece.y),
-                b2 & ~b1, // blocks to redraw
+                b1 & ~b2, // blocks to clear
+                (struct rgb_color)RGB_WHITE
+            );
+            b2 =    ((b1 & 0xF000) << 1) |
+                    ((b1 & 0x0F00) << 1) |
+                    ((b1 & 0x00F0) << 1) |
+                    ((b1 & 0x000F) << 1); // Shift Left
+            draw_game_piece_absolute(
+                GRID_TO_ABS_X(current_piece.x + 1), GRID_TO_ABS_Y(current_piece.y),
+                b1 & ~b2, // blocks to redraw
                 color
             );
             current_piece.x += 1;
@@ -492,18 +469,36 @@ static void attempt_clear_row_start(void){
     }
 }
 
+static void store_current_piece(void){
+    has_stored = true;
+    clear_game_piece_grid(current_piece);
+    clear_piece_box(STORED_PIECE_BOX_PIX_X, STORED_PIECE_BOX_PIX_Y);
+    if (stored_piece_type == NULL_BLOCK){ // Store Current Piece
+        stored_piece_type = current_piece.type;
+        set_game_state(STATE_PENDING_NEXT_PIECE);
+    }
+    else{ // Swap Current Piece for Stored
+        enum block_type temp_type = stored_piece_type;
+        stored_piece_type = current_piece.type;
+        INIT_PIECE(current_piece, temp_type);
+    }
+    draw_game_piece_absolute(
+        STORED_PIECE_BOX_PIX_X + TILE_SIZE,
+        STORED_PIECE_BOX_PIX_Y - TILE_SIZE + 1,
+        BLOCK_TYPE_AND_ORIENTATION_TO_UINT16(stored_piece_type, 0),
+        BLOCK_TYPE_TO_RGB_COLOR(stored_piece_type)
+    );
+}
+
 static void handle_running_state(void){
-    if (current_ticks >= fall_rate_in_ticks){ // IF TIME TO MOVE BLOCK DOWN
-        // SDL_Log("Updaing Piece Position, (%d, %d)", tetris_ctx.current_piece.x, tetris_ctx.current_piece.y);
+    if (current_ticks >= fall_rate_in_ticks){ // Time to move piece down
         if (piece_can_move(DOWN)){
             update_and_render_piece_position(DOWN);
-            // printf("KER-CHUNK: y=%d\n", current_piece.y);
         }
-        else{ // piece has already landed
-            // printf("PLOP\n");
-            update_board:
-            update_board_buffer();
-            if (current_piece.y == BOARD_TOP){
+        else{ // Piece has landed
+            update_board: update_board_buffer();
+            has_stored = false;
+            if (current_piece.y == BOARD_GRID_TOP){
                 set_game_state(GAME_OVER);
             }
             else{
@@ -516,23 +511,24 @@ static void handle_running_state(void){
         if (BUTTON_C_PRESSED){
             set_game_state(STATE_PAUSED);
         }
-        else if (BUTTON_LEFT_PRESSED && piece_can_move(LEFT)){
+        else if ((BUTTON_LEFT_PRESSED || IS_EVENT(EVENT_LEFT_PRESSED)) && piece_can_move(LEFT)){
             update_and_render_piece_position(LEFT);
         }
-        else if (BUTTON_RIGHT_PRESSED && piece_can_move(RIGHT)){
+        else if ((BUTTON_RIGHT_PRESSED || IS_EVENT(EVENT_RIGHT_PRESSED)) && piece_can_move(RIGHT)){
             update_and_render_piece_position(RIGHT);
         }
-        else if (BUTTON_DOWN_PRESSED && piece_can_move(DOWN)){
+        else if ((BUTTON_DOWN_PRESSED || IS_EVENT(EVENT_DOWN_PRESSED)) && piece_can_move(DOWN)){
             update_and_render_piece_position(DOWN);
         }
-        else if ((BUTTON_UP_PRESSED || BUTTON_A_PRESSED) && piece_can_move(AROUND)){
+        else if ((BUTTON_A_PRESSED || IS_EVENT(EVENT_A_PRESSED)) && piece_can_move(AROUND)){
             update_and_render_piece_position(AROUND);
         }
-        else if (BUTTON_B_PRESSED){
-            while(piece_can_move(DOWN)){
-                update_and_render_piece_position(DOWN);
-            } 
+        else if (BUTTON_B_PRESSED || IS_EVENT(EVENT_B_PRESSED)){
+            while(piece_can_move(DOWN)){ update_and_render_piece_position(DOWN); } 
             goto update_board;
+        }
+        else if((BUTTON_UP_PRESSED || IS_EVENT(EVENT_UP_PRESSED)) && !has_stored){
+            store_current_piece();
         }
     }
 }
@@ -543,12 +539,10 @@ static void handle_paused_state(void){
 
 static void handle_pending_next_piece_state(void){
     get_next_piece();
-    // printf("current_piece.y=%d\n", current_piece.y);
     uint8_t is_blocked = !piece_can_move(DOWN);
     current_piece.y++;
     draw_game_piece_grid(current_piece);
     if (is_blocked){
-        // printf("PIECE IS BLOCKED\n");
         set_game_state(GAME_OVER);
     }
     else{ set_game_state(STATE_RUNNING); }
@@ -557,7 +551,7 @@ static void handle_pending_next_piece_state(void){
 static void handle_clearing_row_state(void){
     clear_tile_grid(col_found, row_found);
     board_buffer[col_found][row_found] = 0;
-    if (col_found++ == BOARD_RIGHT){
+    if (col_found++ == BOARD_GRID_RIGHT){
         set_game_state(STATE_SHIFTING_ROW);
         row_found--;
     }
@@ -565,7 +559,7 @@ static void handle_clearing_row_state(void){
 
 static void handle_shifting_row_state(void){
     shift_row_down(row_found);
-    if (row_found-- == BOARD_TOP){
+    if (row_found-- == BOARD_GRID_TOP){
         attempt_clear_row_start();
     }
 }
@@ -613,39 +607,30 @@ static void handle_in_main_scr_state(void){
 }
 
 static void start_ticks(void){
-    TIMSK1 = (1 << OCIE1A);                             // Enable Compare Match Interrupt
-    OCR1A = F_CPU / 64 / TICK_FREQ - 1;                 // Set OCR1A for target TICK_FREQ
-    TCCR1B = (1 << CS11) | (1 << CS10) | (1 << WGM12);  // CLK_DIV=64, MODE=CTC
+    TIMSK1  = (1 << OCIE1A);                            // Enable Compare Match Interrupt
+    OCR1A   = F_CPU / 64 / TICK_FREQ - 1;               // Set OCR1A for target TICK_FREQ
+    TCCR1B  = (1 << CS11) | (1 << CS10) | (1 << WGM12); // CLK_DIV=64, MODE=CTC
 }
 
-static uint8_t previous_buttons = ALL_BUTTONS;
-static void init_buttons(void)
-{
-    DDRD &= ~ALL_BUTTONS;      // Configure pins as inputs
-    PORTD |= ALL_BUTTONS;      // Enable internal pull-up resistors
-
+static void init_buttons(void){
+    BUTTON_DDR_MASK &= ~ALL_BUTTONS;    // Configure pins as inputs
+    BUTTON_PORT_MASK |= ALL_BUTTONS;    // Enable internal pull-up resistors    
+    PCMSK2 |= ALL_BUTTONS;              // Select pin change interrupt pins
+    PCICR |= (1 << PCIE2);              // Enable Port D pin change interrupts
     previous_buttons = BUTTON_PIN_MASK & ALL_BUTTONS;
-
-    PCMSK2 |= ALL_BUTTONS;     // Select pin change interrupt pins
-    PCIFR = (1 << PCIF2);      // Clear pending interrupt flag
-    PCICR |= (1 << PCIE2);     // Enable Port D pin change interrupts
 }
 
 int main(void){
-    init_buttons();
     sei();
     init_lcd();
-    // ssd1306_setRgbColor8(RGB8_RED);
-    // ssd1306_printFixed8(0, 0, "Hello", STYLE_NORMAL);
-    set_mcu_state(STATE_IN_GAME);
-    set_game_state(STATE_GAME_INIT);
+    init_buttons();
     set_sleep_mode(SLEEP_MODE_IDLE);
     start_ticks();
-    // SET_EVENT(STATE_INIT_MAIN_SCR);
+    SET_EVENT(STATE_INIT_MAIN_SCR);
     
     // MAIN LOOP
     while(1){
-        if (!event_mask){
+        if (!IS_EVENT(EVENT_WAKE_UP)){
             sleep_mode();
             continue;
         }
@@ -657,8 +642,6 @@ int main(void){
             case STATE_IN_GAME:
                 tetris_main();
                 break;
-            default:
-                // printf("Something went wrong.\n");
         }
         CLEAR_EVENTS();
     }
@@ -681,7 +664,4 @@ ISR(PCINT2_vect){
 ISR(TIMER1_COMPA_vect){
     SET_EVENT(EVENT_WAKE_UP);
     current_ticks++;
-#ifdef TEST_MODE
-    printf("TK=%d\n", current_ticks);
-#endif
 }

@@ -10,6 +10,7 @@
 #define LCD_WIDTH       s_displayWidth
 
 #define TILE_SIZE 16
+#define PIECE_SIZE 64
 
 // #define BLOCK_TYPE_AND_ORIENTATION_TO_UINT16(type, orientation) pgm_read_word(&BLOCK_TYPE_AND_ORIENTATION_TO_UINT16_LUT[type - 1][orientation])
 #define BLOCK_TYPE_AND_ORIENTATION_TO_UINT16(type, orientation) (BLOCK_TYPE_AND_ORIENTATION_TO_UINT16_LUT[type - 1][orientation])
@@ -49,7 +50,7 @@ void ssd1306_fillsquare8(uint16_t x, uint16_t y, uint8_t size);
 
 void draw_tile_absolute(uint16_t x, uint16_t y, struct rgb_color color);
 
-void draw_game_piece_absolute(uint8_t x, uint8_t y, uint16_t block, struct rgb_color color);
+void draw_game_piece_absolute(uint16_t x, uint16_t y, uint16_t block, struct rgb_color color);
 
-void clear_game_piece_absolute(uint8_t x, uint8_t y, uint16_t block, struct rgb_color background);
+void clear_game_piece_absolute(uint16_t x, uint16_t y, uint16_t block, struct rgb_color background);
 #endif // _BLOCKS_H

@@ -102,7 +102,7 @@ void draw_tile_absolute(uint16_t x, uint16_t y, struct rgb_color color){
     ssd1306_fillsquare8(x + 4, y + 4, 4);
 }
 
-void draw_game_piece_absolute(uint8_t x, uint8_t y, uint16_t block, struct rgb_color color){
+void draw_game_piece_absolute(uint16_t x, uint16_t y, uint16_t block, struct rgb_color color){
     // DRAW BLOCK TILES
     for (uint8_t index_x = 0; index_x < 4; index_x++){
         for (uint8_t index_y = 0; index_y < 4; index_y++){
@@ -118,7 +118,7 @@ void draw_game_piece_absolute(uint8_t x, uint8_t y, uint16_t block, struct rgb_c
     }
 }
 
-void clear_game_piece_absolute(uint8_t x, uint8_t y, uint16_t block, struct rgb_color background){
+void clear_game_piece_absolute(uint16_t x, uint16_t y, uint16_t block, struct rgb_color background){
     ssd1306_setRgbColor8(background.r, background.g, background.b);
     for (uint8_t index_x = 0; index_x < 4; index_x++){
         for (uint8_t index_y = 0; index_y < 4; index_y++){
