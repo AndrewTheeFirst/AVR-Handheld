@@ -32,7 +32,7 @@ target_compile_options(firmware
         -Wextra
         -Wpedantic
         -Wconversion
-        -O2
+        -Os
         -g
 )
 

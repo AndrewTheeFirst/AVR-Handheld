@@ -1,12 +1,16 @@
 #define F_CPU 16000000UL
 
-#include "ssd1306_8bit.h"
-#include "blocks.h"
+#include <stdio.h>
 #include <avr/io.h>
 #include <avr/sleep.h>
 #include <avr/interrupt.h>
 #include <util/delay.h>
 
+#include "ssd1306_8bit.h"
+#include "blocks.h"
+
+#define TEXT_HEIGHT             8
+#define TEXT_WIDTH              6
 #define BOARD_PIX_HEIGHT        LCD_HEIGHT
 #define BOARD_PIX_WIDTH         160
 #define BOARD_PIX_OFFSET_X      80
@@ -73,8 +77,6 @@
 #define TICK_FREQ 24
 #define FALL_RATE_MS 500
 
-// #define TEST_MODE
-
 enum event{
     EVENT_WAKE_UP,
     EVENT_A_PRESSED,
@@ -120,6 +122,7 @@ struct game_piece current_piece;
 int8_t row_found, col_found;
 enum block_type stored_piece_type;
 enum block_type next_piece_type;
+uint16_t current_score;
 bool has_stored;
 
 static void init_lcd(void){
@@ -218,15 +221,23 @@ static void clear_grid(void){
 
 // GAME FUNCTIONS
 
-void clear_piece_box(uint8_t x, uint8_t y){
+void draw_piece_box(uint8_t x, uint8_t y){
     ssd1306_setRgbColor8(RGB8_GREY);
-    ssd1306_fillRect8(x + 1, y - 1, x + PIECE_SIZE - 1 - 1, y - PIECE_SIZE + 1 + 1);
+    ssd1306_fillRect8(x, y, x + PIECE_SIZE - 1, y - PIECE_SIZE + 1);
+    ssd1306_setRgbColor8(RGB8_BLACK);
+    ssd1306_drawRect8(x - 1, y + 1, x + PIECE_SIZE, y - PIECE_SIZE);
 }
 
-void draw_piece_box(uint8_t x, uint8_t y){
-    clear_piece_box(x, y);
-    ssd1306_setRgbColor8(RGB8_BLACK);
-    ssd1306_drawRect8(x, y, x + PIECE_SIZE - 1, y - PIECE_SIZE + 1);
+void update_score(uint16_t new_score){
+    current_score = new_score;
+    char score_display_buffer[13];
+    // Erase Stale Text
+    ssd1306_setRgbColor8(RGB8_BLUE_GREY);
+    ssd1306_fillRect8(0, LCD_HEIGHT - 1, sizeof(score_display_buffer) * TEXT_WIDTH, LCD_HEIGHT - 1 - TEXT_HEIGHT);
+    // Write New Text
+    ssd1306_setRgbColor8(RGB8_WHITE);
+    snprintf(score_display_buffer, sizeof(score_display_buffer), "SCORE: %d", new_score);
+    ssd1331_printFixed8(0, LCD_HEIGHT - 1 - TEXT_HEIGHT, score_display_buffer, STYLE_NORMAL);
 }
 
 static void draw_game_screen(void){
@@ -256,7 +267,12 @@ static void draw_game_screen(void){
 // Set current piece to next piece. Generate and render random next piece.
 static void get_next_piece(void){
     INIT_PIECE(current_piece, next_piece_type);
-    clear_piece_box(NEXT_PIECE_BOX_PIX_X, NEXT_PIECE_BOX_PIX_Y);
+    clear_game_piece_absolute(
+        NEXT_PIECE_BOX_PIX_X + 16,
+        NEXT_PIECE_BOX_PIX_Y - 16 + 1,
+        BLOCK_TYPE_AND_ORIENTATION_TO_UINT16(next_piece_type, 0),
+        (struct rgb_color)RGB_GREY
+    );
     next_piece_type = GET_RANDOM_TYPE();
     draw_game_piece_absolute(
         NEXT_PIECE_BOX_PIX_X + 16,
@@ -276,9 +292,11 @@ static void init_tetris(void){
     stored_piece_type = NULL_BLOCK;
     current_piece.type = NULL_BLOCK;
     next_piece_type = GET_RANDOM_TYPE();
+    has_stored = false;
     row_found = 0;
     col_found = 0;
     draw_game_screen();
+    update_score(0);
     get_next_piece();
     set_game_state(STATE_RUNNING);
 }
@@ -462,6 +480,7 @@ static void attempt_clear_row_start(void){
     scan_board_for_full_row();
     if (row_found >= 0){
         col_found = 0;
+        update_score(current_score + 1);
         set_game_state(STATE_CLEARING_ROW);
     }
     else{
@@ -472,13 +491,18 @@ static void attempt_clear_row_start(void){
 static void store_current_piece(void){
     has_stored = true;
     clear_game_piece_grid(current_piece);
-    clear_piece_box(STORED_PIECE_BOX_PIX_X, STORED_PIECE_BOX_PIX_Y);
     if (stored_piece_type == NULL_BLOCK){ // Store Current Piece
         stored_piece_type = current_piece.type;
         set_game_state(STATE_PENDING_NEXT_PIECE);
     }
     else{ // Swap Current Piece for Stored
         enum block_type temp_type = stored_piece_type;
+        clear_game_piece_absolute(
+            STORED_PIECE_BOX_PIX_X + 16,
+            STORED_PIECE_BOX_PIX_Y - 16 + 1,
+            BLOCK_TYPE_AND_ORIENTATION_TO_UINT16(stored_piece_type, 0),
+            (struct rgb_color)RGB_GREY
+        );
         stored_piece_type = current_piece.type;
         INIT_PIECE(current_piece, temp_type);
     }
@@ -535,6 +559,7 @@ static void handle_running_state(void){
 
 static void handle_paused_state(void){
     // TODO: FILL OUT
+    set_mcu_state(STATE_INIT_MAIN_SCR);
 }
 
 static void handle_pending_next_piece_state(void){
@@ -599,11 +624,14 @@ static void tetris_main(void){
 }
 
 static void handle_init_main_scr_state(void){
-    // TODO: FILL OUT 
+    // TODO: FILL OUT
+    set_mcu_state(STATE_IN_MAIN_SCR);
 }
 
 static void handle_in_main_scr_state(void){
-    // TODO: FILL OUT 
+    // TODO: FILL OUT
+    set_mcu_state(STATE_IN_GAME);
+    set_game_state(STATE_RUNNING);
 }
 
 static void start_ticks(void){
