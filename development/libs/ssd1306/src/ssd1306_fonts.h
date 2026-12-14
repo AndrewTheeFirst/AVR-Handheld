@@ -40,13 +40,15 @@ extern "C" {
  * @{
  */
 
+#ifdef ENABLE_STANDARD_FONTS
 /** Standard ASCII 6x8 Fixed Type font.*/
 extern const PROGMEM uint8_t ssd1306xled_font6x8 [];
 
 /** Standard ASCII 8x16 Fixed Type font */
 extern const PROGMEM uint8_t ssd1306xled_font8x16 [];
+#endif
 
-
+#ifdef ENABLE_NONSTANDARD_FONTS
 /**
  * German chars for standard ASCII 6x8 Fixed Type font 
  * @warning can be used only with ssd1306_setSecondaryFont() function
@@ -100,10 +102,10 @@ extern const PROGMEM uint8_t courier_new_font11x16_digits [];
  * @warning can be used only with ssd1306_printFixed() function.
  */
 extern const PROGMEM uint8_t comic_sans_font24x32_123 [];
-
 /**
  * @}
  */
+#endif
 
 #ifdef __cplusplus
 }

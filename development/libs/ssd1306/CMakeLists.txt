@@ -103,6 +103,14 @@ if(SSD1306_ENABLE_FONT_DRIVER)
     target_compile_definitions(ssd1306 PUBLIC ENABLE_FONT_DRIVER)
 endif()
 
+if(SSD1306_ENABLE_STANDARD_FONTS)
+    target_compile_definitions(ssd1306 PUBLIC ENABLE_STANDARD_FONTS)
+endif()
+
+if(SSD1306_ENABLE_NONSTANDARD_FONTS)
+    target_compile_definitions(ssd1306 PUBLIC ENABLE_NONSTANDARD_FONTS)
+endif()
+
 if(SSD1306_ENABLE_NANO_ENGINE)
     target_compile_definitions(ssd1306 PUBLIC ENABLE_NANO_ENGINE)
 endif()
