@@ -135,6 +135,54 @@ static void init_lcd(void){
     ssd1306_setFixedFont(ssd1306xled_font6x8);
 }
 
+// MENU DRAWING FUNCTIONs
+// Written by Asher
+
+static void draw_tetris_title(void)
+{
+    const char *title = "TETRIS";
+
+    const uint8_t colors[6][3] = {
+        { RGB8_PRIMARY_RED },
+        { RGB8_BLUE_GREY },
+        { RGB8_GREY },
+        { RGB8_PRIMARY_RED },
+        { RGB8_BLUE_GREY },
+        { RGB8_GREY }
+    };
+
+    ssd1306_setFixedFont(ssd1306xled_font8x16);
+
+    for (uint8_t i = 0; i < 6; i++)
+    {
+        uint16_t x = 42U + i * 40U;
+        char letter[2] = { title[i], '\0' };
+
+        ssd1306_setRgbColor8(
+            colors[i][0], colors[i][1], colors[i][2]
+        );
+        ssd1306_fillsquare8(x, 40, 36);
+
+        ssd1306_setRgbColor8(RGB8_WHITE);
+        ssd1306_printFixed8(
+            x + 14, 50, letter, STYLE_NORMAL
+        );
+    }
+
+    // Restore the small font for prompts and gameplay
+    ssd1306_setFixedFont(ssd1306xled_font6x8);
+}
+
+static void draw_menu(void)
+{
+    ssd1306_clearScreen8();
+   
+    draw_tetris_title();
+
+    ssd1306_setRgbColor8(RGB8_WHITE);
+    ssd1306_printFixed8( 112, 120, "PRESS A TO START", STYLE_BOLD);
+}
+
 // GRID DRAWING FUNCTIONS
 
 static void draw_tile_grid(int8_t x, int8_t y, struct rgb_color color){
@@ -623,15 +671,32 @@ static void tetris_main(void){
 
 }
 
+// Written by Asher
 static void handle_init_main_scr_state(void){
-    // TODO: FILL OUT
+    draw_menu();
     set_mcu_state(STATE_IN_MAIN_SCR);
 }
 
-static void handle_in_main_scr_state(void){
-    // TODO: FILL OUT
-    set_mcu_state(STATE_IN_GAME);
-    set_game_state(STATE_RUNNING);
+// Written by Asher
+static void handle_in_main_scr_state(void)
+{
+    // Blink the start prompt
+    if (current_ticks % 24 < 12)
+        ssd1306_setRgbColor8(RGB8_WHITE);
+    else
+        ssd1306_setRgbColor8(RGB8_BLACK);
+
+    ssd1306_printFixed8(
+        112, 120, "PRESS A TO START", STYLE_BOLD
+    );
+
+    // Start a new game when A is pressed
+    if (IS_EVENT(EVENT_A_PRESSED))
+    {
+        current_ticks = 0;
+        set_game_state(STATE_GAME_INIT);
+        set_mcu_state(STATE_IN_GAME);
+    }
 }
 
 static void start_ticks(void){
@@ -640,6 +705,7 @@ static void start_ticks(void){
     TCCR1B  = (1 << CS11) | (1 << CS10) | (1 << WGM12); // CLK_DIV=64, MODE=CTC
 }
 
+// Written by Asher
 static void init_buttons(void){
     BUTTON_DDR_MASK &= ~ALL_BUTTONS;    // Configure pins as inputs
     BUTTON_PORT_MASK |= ALL_BUTTONS;    // Enable internal pull-up resistors    
@@ -654,7 +720,7 @@ int main(void){
     init_buttons();
     set_sleep_mode(SLEEP_MODE_IDLE);
     start_ticks();
-    SET_EVENT(STATE_INIT_MAIN_SCR);
+    SET_EVENT(EVENT_WAKE_UP);
     
     // MAIN LOOP
     while(1){
@@ -664,8 +730,10 @@ int main(void){
         }
         switch(current_mcu_state){
             case STATE_INIT_MAIN_SCR:
+                handle_init_main_scr_state(); // added to main by Asher
                 break;
             case STATE_IN_MAIN_SCR:
+                handle_in_main_scr_state(); // added to main by Asher
                 break;
             case STATE_IN_GAME:
                 tetris_main();
@@ -675,6 +743,7 @@ int main(void){
     }
 }
 
+// Written by Asher
 ISR(PCINT2_vect){
     uint8_t current_buttons = BUTTON_PIN_MASK & ALL_BUTTONS;
     uint8_t pressed = previous_buttons & ~current_buttons;
