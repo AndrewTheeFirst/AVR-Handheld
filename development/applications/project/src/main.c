@@ -222,6 +222,57 @@ static void clear_grid(void){
     );
 }
 
+// Written by Asher
+static void draw_pause_screen(void)
+{
+    ssd1306_setRgbColor8(BOARD_COL_SEC);
+    ssd1306_fillRect8(88, 72, 231, 167);
+
+    ssd1306_setRgbColor8(BOARD_COL_PRI);
+    ssd1306_drawRect8(92, 76, 227, 163);
+
+    // pause title
+    ssd1306_setFixedFont(ssd1306xled_font8x16);
+    ssd1306_printFixed8(136, 86, "PAUSED", STYLE_BOLD);
+
+    // button redirects
+    ssd1306_setFixedFont(ssd1306xled_font6x8);
+    ssd1306_printFixed8(124, 120, "A/C - RESUME", STYLE_NORMAL);
+    ssd1306_printFixed8(121, 140, "B - MAIN MENU", STYLE_NORMAL);
+}
+
+// Written by Asher
+static void clear_pause_screen(void){
+    clear_grid();
+    draw_grid();
+    draw_game_piece_grid(current_piece);
+}
+
+// Written by Asher
+static void draw_game_over_screen(void){
+    
+    ssd1306_setRgbColor8(BOARD_COL_SEC);
+    ssd1306_fillRect8(88, 64, 231, 175);
+    
+    ssd1306_setRgbColor8(BOARD_COL_PRI);
+    ssd1306_drawRect8(92, 68, 227, 171);
+
+    ssd1306_setFixedFont(ssd1306xled_font8x16);
+    ssd1306_printFixed8(124, 76, "GAME OVER", STYLE_BOLD);
+
+    // final score
+    ssd1306_setFixedFont(ssd1306xled_font6x8);
+    char score_text[24];
+    snprintf(score_text, sizeof(score_text),
+             "FINAL SCORE: %u", (unsigned int)current_score);
+
+    ssd1306_printFixed8(112, 104, score_text, STYLE_NORMAL);
+
+    // Button redirects
+    ssd1306_printFixed8(127, 128, "A - RESTART", STYLE_NORMAL);
+    ssd1306_printFixed8(121, 148, "B - MAIN MENU", STYLE_NORMAL);
+}
+
 // GAME FUNCTIONS
 
 static void draw_piece_box(uint8_t x, uint8_t y){
@@ -522,6 +573,7 @@ static void handle_running_state(void){
             update_board: update_board_buffer();
             has_stored = false;
             if (current_piece.y == BOARD_GRID_TOP){
+                draw_game_over_screen();
                 set_game_state(GAME_OVER);
             }
             else{
@@ -532,6 +584,7 @@ static void handle_running_state(void){
     }
     else if ((BUTTON_PIN_MASK & ALL_BUTTONS) != ALL_BUTTONS){
         if (IS_EVENT(EVENT_C_PRESSED)){
+            draw_pause_screen();
             set_game_state(STATE_PAUSED);
         }
         else if (IS_EVENT(EVENT_LEFT_PRESSED) && piece_can_move(LEFT)){
@@ -556,9 +609,16 @@ static void handle_running_state(void){
     }
 }
 
+// Written by Asher
 static void handle_paused_state(void){
-    // TODO: FILL OUT
-    set_mcu_state(STATE_INIT_MAIN_SCR);
+    if (IS_EVENT(EVENT_A_PRESSED) || IS_EVENT(EVENT_C_PRESSED)){
+        clear_pause_screen();
+        current_ticks = 0;
+        set_game_state(STATE_RUNNING);
+    }
+    else if (IS_EVENT(EVENT_B_PRESSED)){
+        set_mcu_state(STATE_INIT_MAIN_SCR);
+    }
 }
 
 static void handle_pending_next_piece_state(void){
@@ -566,7 +626,9 @@ static void handle_pending_next_piece_state(void){
     uint8_t is_blocked = !piece_can_move(DOWN);
     current_piece.y++;
     draw_game_piece_grid(current_piece);
-    if (is_blocked){ set_game_state(GAME_OVER); }
+    if (is_blocked){ 
+        draw_game_over_screen();
+        set_game_state(GAME_OVER); }
     else{ set_game_state(STATE_RUNNING); }
 }
 
@@ -586,9 +648,15 @@ static void handle_shifting_row_state(void){
     }
 }
 
+// Written by Asher
 static void handle_game_over_state(void){
-    // TODO: FILL OUT
-    set_mcu_state(STATE_INIT_MAIN_SCR);
+    if (IS_EVENT(EVENT_A_PRESSED)){
+        current_ticks = 0;
+        set_game_state(STATE_GAME_INIT);
+    }
+    else if (IS_EVENT(EVENT_B_PRESSED)){
+        set_mcu_state(STATE_INIT_MAIN_SCR);
+    }
 }
 
 static void tetris_main(void){
@@ -658,6 +726,7 @@ static void draw_tetris_title(void){
     ssd1306_setFixedFont(ssd1306xled_font6x8);
 }
 
+// Written by Asher
 static void draw_menu(void)
 {
     ssd1306_clearScreen8();
