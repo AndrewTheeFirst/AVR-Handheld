@@ -49,13 +49,13 @@
 #define BUTTON_DDR_MASK         DDRD
 #define BUTTON_PIN_MASK         PIND
 #define BUTTON_PORT_MASK        PORTD
-#define _BUTTON_A_PIN           PIN6
+#define _BUTTON_A_PIN           PIN7
 #define _BUTTON_B_PIN           PIN5
-#define _BUTTON_C_PIN           PIN7
-#define _BUTTON_UP_PIN          PIN0
-#define _BUTTON_DOWN_PIN        PIN3
-#define _BUTTON_LEFT_PIN        PIN1
-#define _BUTTON_RIGHT_PIN       PIN2
+#define _BUTTON_C_PIN           PIN6
+#define _BUTTON_UP_PIN          PIN3
+#define _BUTTON_DOWN_PIN        PIN0
+#define _BUTTON_LEFT_PIN        PIN2
+#define _BUTTON_RIGHT_PIN       PIN1
 #define BUTTON_A_BIT            (1 << _BUTTON_A_PIN)   
 #define BUTTON_B_BIT            (1 << _BUTTON_B_PIN)   
 #define BUTTON_C_BIT            (1 << _BUTTON_C_PIN)   
@@ -565,6 +565,7 @@ static void store_current_piece(void){
 }
 
 static void handle_running_state(void){
+
     if (current_ticks >= fall_rate_in_ticks){ // Time to move piece down
         if (piece_can_move(DOWN)){
             update_and_render_piece_position(DOWN);
